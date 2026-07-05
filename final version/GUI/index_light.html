@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Optimus Semi-Autobot — Control Station</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:        #f1f5f9;
+  --surface:   #ffffff;
+  --border:    #cbd5e1;
+  --border-light: #e2e8f0;
+  --accent:    #0d9488;
+  --accent2:   #2563eb;
+  --warn:      #d97706;
+  --danger:    #dc2626;
+  --text:      #0f172a;
+  --muted:     #64748b;
+  --muted2:    #94a3b8;
+
+  --robot:     #0d9488;
+  --obstacle:  #dc2626;
+  --trail:     rgba(13,148,136,0.2);
+
+  --map-bg:    #e8eef6;
+  --map-grid:  rgba(148,163,184,0.4);
+  --map-axis:  rgba(100,116,139,0.5);
+  --map-border:#94a3b8;
+  --map-outer: rgba(203,213,225,0.5);
+  --map-cell:  #dde5f0;
+  --map-label: rgba(100,116,139,0.5);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Barlow', sans-serif;
+  font-size: 14px;
+  height: 100vh;
+  display: grid;
+  grid-template-rows: 48px 1fr;
+  grid-template-columns: 1fr 320px;
+  overflow: hidden;
+}
+
+/* Header */
+header {
+  grid-column: 1 / -1;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  gap: 16px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+header .logo {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 13px;
+  color: var(--accent);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+header .sep { width: 1px; height: 20px; background: var(--border); }
+header .conn-badge {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 3px;
+  border: 1px solid;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  transition: all 0.3s;
+}
+header .conn-badge.connected    { color: var(--accent);  border-color: var(--accent);  background: rgba(13,148,136,0.08); }
+header .conn-badge.disconnected { color: var(--danger);  border-color: var(--danger);  background: rgba(220,38,38,0.08); }
+header .state-chip {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: var(--accent2);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+header .ts {
+  margin-left: auto;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Map panel */
+#map-panel {
+  position: relative;
+  background: var(--map-bg);
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+}
+#map-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+#map-overlay {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+  line-height: 1.8;
+  background: rgba(255,255,255,0.75);
+  padding: 6px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border-light);
+}
+#scale-bar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+}
+#scale-bar .bar {
+  width: 60px;
+  height: 3px;
+  background: var(--muted);
+  border-left: 2px solid var(--muted);
+  border-right: 2px solid var(--muted);
+}
+#scale-bar .label {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+}
+#click-hint {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  pointer-events: none;
+  background: rgba(255,255,255,0.75);
+  padding: 4px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--border-light);
+}
+
+/* Sidebar */
+#sidebar {
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  gap: 1px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.panel {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-light);
+  padding: 14px 16px;
+}
+.panel-title {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--muted2);
+  margin-bottom: 10px;
+}
+
+/* Telemetry grid */
+.telem-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+.telem-item {
+  background: var(--bg);
+  border: 1px solid var(--border-light);
+  border-radius: 5px;
+  padding: 8px 10px;
+}
+.telem-item .key {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 9px;
+  color: var(--muted2);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin-bottom: 4px;
+}
+.telem-item .val {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 18px;
+  color: var(--accent);
+  line-height: 1;
+}
+.telem-item .unit {
+  font-size: 9px;
+  color: var(--muted);
+  margin-left: 2px;
+}
+.telem-item.wide { grid-column: 1 / -1; }
+.telem-item.warn .val { color: var(--warn); }
+.telem-item.danger .val { color: var(--danger); }
+.telem-item.batt-high .val   { color: var(--accent); }
+.telem-item.batt-medium .val { color: var(--warn); }
+.telem-item.batt-low .val    { color: var(--danger); }
+
+/* Compass */
+.compass-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 8px;
+}
+#compass {
+  width: 80px;
+  height: 80px;
+}
+
+/* Controls */
+.control-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+label {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  display: block;
+  margin-bottom: 3px;
+}
+input[type="range"] {
+  -webkit-appearance: none;
+  width: 100%;
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+  border: 2px solid var(--surface);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+}
+.speed-val {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 24px;
+  color: var(--accent);
+  text-align: center;
+  margin: 2px 0;
+}
+
+.coord-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+input[type="number"], input[type="text"] {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 13px;
+  padding: 7px 10px;
+  border-radius: 4px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+input[type="number"]:focus { border-color: var(--accent2); box-shadow: 0 0 0 2px rgba(37,99,235,0.1); }
+
+.btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin-top: 6px;
+}
+button {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 9px 10px;
+  border: 1px solid;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.btn-start  { background: rgba(13,148,136,0.07);  color: var(--accent);  border-color: rgba(13,148,136,0.4); }
+.btn-stop   { background: rgba(220,38,38,0.07);   color: var(--danger);  border-color: rgba(220,38,38,0.4); }
+.btn-send   { background: rgba(37,99,235,0.07);   color: var(--accent2); border-color: rgba(37,99,235,0.4); grid-column: 1 / -1; }
+.btn-reset  { background: transparent; color: var(--muted); border-color: var(--border); grid-column: 1 / -1; }
+button:hover { filter: brightness(0.93); }
+button:active { transform: scale(0.97); }
+
+/* Event log */
+#error-log {
+  background: var(--bg);
+  border: 1px solid var(--border-light);
+  border-radius: 4px;
+  padding: 8px;
+  height: 100px;
+  overflow-y: auto;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.7;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+#error-log .entry-error  { color: var(--danger); }
+#error-log .entry-warn   { color: var(--warn); }
+#error-log .entry-info   { color: var(--accent); }
+
+@keyframes flash {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+.flash { animation: flash 0.3s ease; }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header>
+  <div class="logo">Optimus&nbsp;Semi-Autobot</div>
+  <div class="sep"></div>
+  <div id="conn-badge" class="conn-badge disconnected">Disconnected</div>
+  <div id="nav-state" class="state-chip">IDLE</div>
+  <div class="ts" id="last-update">No data yet</div>
+</header>
+
+<!-- Map -->
+<div id="map-panel">
+  <canvas id="map-canvas"></canvas>
+  <div id="map-overlay">
+    <div>CELL: 0.5 m</div>
+    <div id="overlay-obs">OBS: —</div>
+    <div id="overlay-pos">POS: —</div>
+  </div>
+  <div id="scale-bar">
+    <div class="bar"></div>
+    <div class="label" id="scale-label">1.0 m</div>
+  </div>
+  <div id="click-hint">Click map → set destination</div>
+</div>
+
+<!-- Sidebar -->
+<div id="sidebar">
+
+  <!-- Telemetry -->
+  <div class="panel">
+    <div class="panel-title">Live Telemetry</div>
+    <div class="compass-wrap">
+      <canvas id="compass" width="80" height="80"></canvas>
+    </div>
+    <div class="telem-grid">
+      <div class="telem-item">
+        <div class="key">X Pos</div>
+        <div class="val" id="t-x">—</div>
+      </div>
+      <div class="telem-item">
+        <div class="key">Y Pos</div>
+        <div class="val" id="t-y">—</div>
+      </div>
+      <div class="telem-item">
+        <div class="key">Heading</div>
+        <div class="val" id="t-hdg">—<span class="unit">°</span></div>
+      </div>
+      <!-- <div class="telem-item" id="t-obs-cell">
+        <div class="key">Front Obs</div>
+        <div class="val" id="t-obs">—<span class="unit">m</span></div>
+      </div> -->
+      <div class="telem-item" id="t-batt-cell">
+        <div class="key">Battery</div>
+        <div class="val" id="t-batt">—</div>
+      </div>
+      <div class="telem-item wide" id="t-err-cell">
+        <div class="key">Error / Status</div>
+        <div class="val" id="t-err" style="font-size:13px">OK</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Speed -->
+  <div class="panel">
+    <div class="panel-title">Motor Speed</div>
+    <div class="control-row">
+      <label>PWM Value</label>
+      <div class="speed-val" id="speed-display">150</div>
+      <input type="range" id="speed-slider" min="0" max="255" value="150">
+    </div>
+  </div>
+
+  <!-- Destination -->
+  <div class="panel">
+    <div class="panel-title">Destination (meters)</div>
+    <div class="coord-row">
+      <div>
+        <label>Target X</label>
+        <input type="number" id="tx-input" value="0" step="0.5">
+      </div>
+      <div>
+        <label>Target Y</label>
+        <input type="number" id="ty-input" value="0" step="0.5">
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="btn-start" id="btn-start">▶ Start</button>
+      <button class="btn-stop"  id="btn-stop">■ Stop</button>
+      <button class="btn-send"  id="btn-send">↗ Send Destination</button>
+      <button class="btn-reset" id="btn-reset">✕ Reset</button>
+    </div>
+  </div>
+
+  <!-- Event Log -->
+  <div class="panel" style="flex:1">
+    <div class="panel-title">Event Log</div>
+    <div id="error-log"><span class="entry-info">[BOOT] Control station ready.</span><br></div>
+  </div>
+
+</div>
+
+<script>
+const BACKEND_HOST = window.location.hostname;
+const WS_URL       = `ws://${BACKEND_HOST}:8000/ws`;
+const API_BASE     = `http://${BACKEND_HOST}:8000`;
+
+const CELL_SIZE  = 0.5;
+const MAP_WIDTH  = 4;   // grid based map size
+const MAP_HEIGHT = 4;
+const MAP_CX     = MAP_WIDTH  / 2;
+const MAP_CY     = MAP_HEIGHT / 2;
+const MAP_W_M    = MAP_WIDTH  * CELL_SIZE;
+const MAP_H_M    = MAP_HEIGHT * CELL_SIZE;
+const TRAIL_MAX  = 300;
+
+let startX = -0.25; startY = -0.25;
+let robotX = startX, robotY = startY, robotHeading = 0;
+let obstacles = [];
+let trail     = [];
+let targetX   = null, targetY = null;
+let connected = false;
+
+const mapCanvas     = document.getElementById('map-canvas');
+const mapCtx        = mapCanvas.getContext('2d');
+const compassCanvas = document.getElementById('compass');
+const compassCtx    = compassCanvas.getContext('2d');
+
+let PX_PER_M = 60;
+let originPx = {x: 0, y: 0};
+
+function resizeCanvas() {
+  const panel = document.getElementById('map-panel');
+  const W = panel.clientWidth;
+  const H = panel.clientHeight;
+  mapCanvas.width  = W;
+  mapCanvas.height = H;
+
+  const pad = 32;
+  const scaleX = (W - pad * 2) / MAP_W_M;
+  const scaleY = (H - pad * 2) / MAP_H_M;
+  PX_PER_M = Math.min(scaleX, scaleY);
+
+  const gridPxW = MAP_W_M  * PX_PER_M;
+  const gridPxH = MAP_H_M * PX_PER_M;
+  originPx.x = (W - gridPxW) / 2 + gridPxW / 2;
+  originPx.y = (H - gridPxH) / 2 + gridPxH / 2;
+
+  drawMap();
+}
+window.addEventListener('resize', resizeCanvas);
+
+let ws, wsRetryTimer;
+
+function connectWS() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => {
+    connected = true;
+    setConnBadge(true);
+    log('WebSocket connected.', 'info');
+  };
+  ws.onmessage = (evt) => {
+    try {
+      const msg = JSON.parse(evt.data);
+      if (msg.type === 'telemetry') handleTelemetry(msg.data);
+    } catch(e) {}
+  };
+  ws.onclose = () => {
+    connected = false;
+    setConnBadge(false);
+    log('WebSocket disconnected. Retrying...', 'warn');
+    clearTimeout(wsRetryTimer);
+    wsRetryTimer = setTimeout(connectWS, 3000);
+  };
+  ws.onerror = () => ws.close();
+}
+
+function handleTelemetry(data) {
+  robotX       = data.x       ?? robotX;
+  robotY       = data.y       ?? robotY;
+  robotHeading = data.heading ?? robotHeading;
+
+  if (Array.isArray(data.obstacles) && data.obstacles.length > 0) {
+    for (const pt of data.obstacles) {
+      if (pt.length === 2) obstacles.push(pt);
+    }
+    if (obstacles.length > 5000) obstacles.splice(0, obstacles.length - 5000);
+  }
+
+  trail.push({x: robotX, y: robotY});
+  if (trail.length > TRAIL_MAX) trail.shift();
+
+  updateTelemetryPanel(data);
+  drawMap();
+  drawCompass(robotHeading);
+
+  document.getElementById('last-update').textContent = `Updated: ${new Date().toLocaleTimeString()}`;
+  
+  const battCell = document.getElementById('t-batt-cell');
+  const battVal  = document.getElementById('t-batt');
+
+  battCell.className = 'telem-item';
+
+  if (data.battery !== undefined && data.battery !== null) {
+    battVal.textContent = data.battery;
+
+    if (data.battery === 'LOW') {
+      battCell.classList.add('batt-low');
+    } else if (data.battery === 'MEDIUM') {
+      battCell.classList.add('batt-medium');
+    } else if (data.battery === 'HIGH') {
+      battCell.classList.add('batt-high');
+    }
+  } else {
+    battVal.textContent = '—';
+  }
+
+  const errCell = document.getElementById('t-err-cell');
+  errCell.className = 'telem-item wide';
+  const errEl  = document.getElementById('t-err');
+  if (data.error && data.error.trim() !== '' && data.error !== 'null') {
+    errEl.textContent = data.error;
+    errCell.classList.add('danger');
+    log(data.error, 'error');
+  } else {
+    errEl.textContent = 'OK';
+  }
+}
+
+function worldToCanvas(wx, wy) {
+  return [
+    originPx.x + wx * PX_PER_M,
+    originPx.y - wy * PX_PER_M
+  ];
+}
+
+function canvasToWorld(cx, cy) {
+  return [
+    (cx - originPx.x) / PX_PER_M,
+    // (originPx.y - cy) / PX_PER_M
+    (originPx.y - cy) / PX_PER_M - 0.025   // use for robot offset if needed
+    
+  ];
+}
+
+function cellToWorld(gx, gy) {
+  return [
+    (gx - MAP_CX) * CELL_SIZE,
+    (gy - MAP_CY) * CELL_SIZE
+  ];
+}
+
+function drawMap() {
+  const W = mapCanvas.width, H = mapCanvas.height;
+  mapCtx.clearRect(0, 0, W, H);
+
+  /* Background */
+  mapCtx.fillStyle = '#dde8f2';
+  mapCtx.fillRect(0, 0, W, H);
+
+  const cellPx  = CELL_SIZE * PX_PER_M;
+  const gridPxW = MAP_WIDTH  * cellPx;
+  const gridPxH = MAP_HEIGHT * cellPx;
+  const gridLeft = originPx.x - gridPxW / 2;
+  const gridTop  = originPx.y - gridPxH / 2;
+
+  /* Outer dim */
+  mapCtx.fillStyle = 'rgba(203,213,225,0.55)';
+  mapCtx.fillRect(0, 0, W, gridTop);
+  mapCtx.fillRect(0, gridTop + gridPxH, W, H - gridTop - gridPxH);
+  mapCtx.fillRect(0, gridTop, gridLeft, gridPxH);
+  mapCtx.fillRect(gridLeft + gridPxW, gridTop, W - gridLeft - gridPxW, gridPxH);
+
+  /* Cell fill */
+  mapCtx.fillStyle = '#eaf1f8';
+  mapCtx.fillRect(gridLeft, gridTop, gridPxW, gridPxH);
+
+  /* Grid lines */
+  mapCtx.strokeStyle = 'rgba(120,135,160,0.65)';
+  mapCtx.lineWidth = 0.5;
+  for (let col = 0; col <= MAP_WIDTH; col++) {
+    const x = gridLeft + col * cellPx;
+    mapCtx.beginPath(); mapCtx.moveTo(x, gridTop); mapCtx.lineTo(x, gridTop + gridPxH); mapCtx.stroke();
+  }
+  for (let row = 0; row <= MAP_HEIGHT; row++) {
+    const y = gridTop + row * cellPx;
+    mapCtx.beginPath(); mapCtx.moveTo(gridLeft, y); mapCtx.lineTo(gridLeft + gridPxW, y); mapCtx.stroke();
+  }
+
+  // /* Origin axes */
+  // const [ox, oy] = worldToCanvas(0, 0);
+  // mapCtx.strokeStyle = 'rgba(100,116,139,0.4)';
+  // mapCtx.lineWidth = 1.5;
+  // mapCtx.beginPath(); mapCtx.moveTo(gridLeft, oy); mapCtx.lineTo(gridLeft + gridPxW, oy); mapCtx.stroke();
+  // mapCtx.beginPath(); mapCtx.moveTo(ox, gridTop); mapCtx.lineTo(ox, gridTop + gridPxH); mapCtx.stroke();
+
+  /* Grid border */
+  mapCtx.strokeStyle = '#94a3b8';
+  mapCtx.lineWidth = 1.5;
+  mapCtx.strokeRect(gridLeft, gridTop, gridPxW, gridPxH);
+
+  /* Trail */
+  if (trail.length > 1) {
+    mapCtx.strokeStyle = 'rgba(13,148,136,0.35)';
+    mapCtx.lineWidth = 2;
+    mapCtx.beginPath();
+    const [tx0, ty0] = worldToCanvas(trail[0].x, trail[0].y);
+    mapCtx.moveTo(tx0, ty0);
+    for (let i = 1; i < trail.length; i++) {
+      const [tx, ty] = worldToCanvas(trail[i].x, trail[i].y);
+      mapCtx.lineTo(tx, ty);
+    }
+    mapCtx.stroke();
+  }
+
+  /* Obstacles */
+  mapCtx.fillStyle = 'rgba(220,38,38,0.65)';
+  const painted = new Set();
+  for (const [wx, wy] of obstacles) {
+    const gx = MAP_CX + Math.round(wx / CELL_SIZE);
+    const gy = MAP_CY + Math.round(wy / CELL_SIZE);
+    if (gx < 0 || gx >= MAP_WIDTH || gy < 0 || gy >= MAP_HEIGHT) continue;
+    const key = `${gx},${gy}`;
+    if (painted.has(key)) continue;
+    painted.add(key);
+    const px = gridLeft + gx * cellPx;
+    const py = gridTop  + gy * cellPx;
+    mapCtx.fillRect(px + 1, py + 1, cellPx - 2, cellPx - 2);
+  }
+
+  /* Target */
+  if (targetX !== null && targetY !== null) {
+    const [tx, ty] = worldToCanvas(targetX, targetY);
+    mapCtx.strokeStyle = '#2563eb';
+    mapCtx.lineWidth = 2;
+    const r = 10;
+    mapCtx.beginPath(); mapCtx.moveTo(tx - r, ty); mapCtx.lineTo(tx + r, ty); mapCtx.stroke();
+    mapCtx.beginPath(); mapCtx.moveTo(tx, ty - r); mapCtx.lineTo(tx, ty + r); mapCtx.stroke();
+    mapCtx.beginPath();
+    mapCtx.arc(tx, ty, 5, 0, Math.PI * 2);
+    mapCtx.fillStyle = '#2563eb';
+    mapCtx.fill();
+
+    const [rx2, ry2] = worldToCanvas(robotX, robotY);
+    mapCtx.strokeStyle = 'rgba(37,99,235,0.3)';
+    mapCtx.setLineDash([6, 4]);
+    mapCtx.lineWidth = 1;
+    mapCtx.beginPath(); mapCtx.moveTo(rx2, ry2); mapCtx.lineTo(tx, ty); mapCtx.stroke();
+    mapCtx.setLineDash([]);
+  }
+
+  /* Robot */
+  const [rx, ry] = worldToCanvas(robotX, robotY);
+  const headRad  = (robotHeading) * Math.PI / 180;
+  mapCtx.save();
+  mapCtx.translate(rx, ry);
+  mapCtx.rotate(headRad);
+  mapCtx.beginPath();
+  mapCtx.moveTo(0, -14);
+  mapCtx.lineTo(10, 10);
+  mapCtx.lineTo(0, 5);
+  mapCtx.lineTo(-10, 10);
+  mapCtx.closePath();
+  mapCtx.fillStyle = '#0d9488';
+  mapCtx.fill();
+  mapCtx.strokeStyle = '#fff';
+  mapCtx.lineWidth = 1.5;
+  mapCtx.stroke();
+  mapCtx.restore();
+
+  /* Robot glow */
+  const grd = mapCtx.createRadialGradient(rx, ry, 0, rx, ry, 22);
+  grd.addColorStop(0, 'rgba(13,148,136,0.18)');
+  grd.addColorStop(1, 'rgba(13,148,136,0)');
+  mapCtx.fillStyle = grd;
+  mapCtx.beginPath();
+  mapCtx.arc(rx, ry, 22, 0, Math.PI * 2);
+  mapCtx.fill();
+
+  document.getElementById('overlay-obs').textContent = `OBS: ${painted.size} cells`;
+  document.getElementById('overlay-pos').textContent = `POS: (${robotX.toFixed(2)}, ${robotY.toFixed(2)})`;
+  document.getElementById('scale-label').textContent = `${CELL_SIZE} m / cell`;
+}
+
+function drawCompass(deg) {
+  const ctx = compassCtx;
+  const W = compassCanvas.width, H = compassCanvas.height;
+  const cx = W/2, cy = H/2, r = W/2 - 4;
+
+  ctx.clearRect(0, 0, W, H);
+
+  /* Ring */
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI*2);
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#f8fafc';
+  ctx.fill();
+
+  /* N marker */
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = 'bold 10px Share Tech Mono, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('N', cx, cy - r + 13);
+
+  /* Needle */
+  const rad = (deg - 90) * Math.PI / 180;
+  const nx = cx + (r - 8) * Math.cos(rad);
+  const ny = cy + (r - 8) * Math.sin(rad);
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(nx, ny);
+  ctx.strokeStyle = '#0d9488';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  /* Center dot */
+  ctx.beginPath();
+  ctx.arc(cx, cy, 3, 0, Math.PI*2);
+  ctx.fillStyle = '#0d9488';
+  ctx.fill();
+
+  /* Degree text */
+  ctx.fillStyle = '#0d9488';
+  ctx.font = '10px Share Tech Mono, monospace';
+  ctx.fillText(deg.toFixed(0) + '°', cx, cy + 3);
+}
+
+function updateTelemetryPanel(data) {
+  setVal('t-x',   (data.x ?? 0).toFixed(2));
+  setVal('t-y',   (data.y ?? 0).toFixed(2));
+  setVal('t-hdg', (data.heading ?? 0).toFixed(1) + '<span class="unit">°</span>');
+}
+
+function setVal(id, html) {
+  const el = document.getElementById(id);
+  el.innerHTML = html;
+  el.parentElement.classList.add('flash');
+  setTimeout(() => el.parentElement.classList.remove('flash'), 300);
+}
+
+function log(msg, level='info') {
+  const logEl = document.getElementById('error-log');
+  const ts = new Date().toLocaleTimeString();
+  const span = document.createElement('span');
+  span.className = `entry-${level}`;
+  span.textContent = `[${ts}] ${msg}`;
+  logEl.appendChild(span);
+  logEl.appendChild(document.createElement('br'));
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// snaps inputted coordinates to 0.5 meter increments
+function snapToCellCenter(value) {
+  return Math.round((value - 0.25) * 2) / 2 + 0.25;
+  // return value;
+}
+
+async function postCommand(payload) {
+  try {
+    const r = await fetch(`${API_BASE}/commands`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    log(`Command sent: ${JSON.stringify(payload)}`, 'info');
+    return d;
+  } catch(e) {
+    log(`Command failed: ${e.message}`, 'error');
+  }
+}
+
+document.getElementById('btn-start').onclick = () => {
+  postCommand({reset: false})
+  postCommand({start: true, message: 'start'});
+  document.getElementById('nav-state').textContent = 'MOVING';
+};
+document.getElementById('btn-stop').onclick = () => {
+  postCommand({start: false, message: 'stop'});
+  document.getElementById('nav-state').textContent = 'STOPPED';
+};
+document.getElementById('btn-send').onclick = () => {
+  let tx = parseFloat(document.getElementById('tx-input').value);
+  let ty = parseFloat(document.getElementById('ty-input').value);
+  if (isNaN(tx) || isNaN(ty)) { log('Invalid coordinates', 'error'); return; }
+  tx = snapToCellCenter(tx);
+  ty = snapToCellCenter(ty);
+  document.getElementById('tx-input').value = tx.toFixed(2);
+  document.getElementById('ty-input').value = ty.toFixed(2);
+  targetX = tx; targetY = ty;
+  postCommand({target_x: tx, target_y: ty, message: 'new_target'});
+  log(`Target set: (${tx}, ${ty})`, 'info');
+  drawMap();
+};
+document.getElementById('btn-reset').onclick = () => {
+  obstacles = []; trail = []; targetX = null; targetY = null; robotX = startX; robotY = startY; robotHeading = 0;
+  // Clear telemetry display
+  // document.getElementById('t-x').textContent = '—';
+  // document.getElementById('t-y').textContent = '—';
+  // document.getElementById('t-hdg').innerHTML = '—<span class="unit">°</span>';
+  // document.getElementById('t-batt').textContent = '—';
+  // document.getElementById('t-err').textContent = 'OK';
+  // document.getElementById('t-err-cell').className = 'telem-item wide';
+  // document.getElementById('t-batt-cell').className = 'telem-item';
+  // Reset telemetry on backend
+  postCommand({message: 'reset'}).catch(e => log(`Reset failed: ${e.message}`, 'error'));
+  fetch(`${API_BASE}/reset`, {method: 'POST'}).catch(e => log(`Backend reset failed: ${e.message}`, 'error'));
+  log('Map and telemetry cleared.', 'warn');
+  drawMap();
+  drawCompass(robotHeading);
+};
+
+const speedSlider  = document.getElementById('speed-slider');
+const speedDisplay = document.getElementById('speed-display');
+let speedTimer;
+speedSlider.oninput = () => {
+  speedDisplay.textContent = speedSlider.value;
+  clearTimeout(speedTimer);
+  speedTimer = setTimeout(() => {
+    postCommand({speed: parseInt(speedSlider.value)});
+  }, 300);
+};
+
+// Snap coordinate inputs to 0.5 when finished entering destination values
+document.getElementById('tx-input').onblur = () => {
+  const tx = parseFloat(document.getElementById('tx-input').value);
+  if (!isNaN(tx)) {
+    const snapped = snapToCellCenter(tx);
+    document.getElementById('tx-input').value = snapped.toFixed(2);
+  }
+};
+
+document.getElementById('ty-input').onblur = () => {
+  const ty = parseFloat(document.getElementById('ty-input').value);
+  if (!isNaN(ty)) {
+    const snapped = snapToCellCenter(ty);
+    document.getElementById('ty-input').value = snapped.toFixed(2);
+  }
+};
+
+mapCanvas.onclick = (e) => {
+  const rect = mapCanvas.getBoundingClientRect();
+  const cx = e.clientX - rect.left;
+  const cy = e.clientY - rect.top;
+  let [wx, wy] = canvasToWorld(cx, cy);
+  wx = snapToCellCenter(wx);
+  wy = snapToCellCenter(wy);
+  document.getElementById('tx-input').value = wx.toFixed(2);
+  document.getElementById('ty-input').value = wy.toFixed(2);
+  targetX = wx; targetY = wy;
+  log(`Target picked from map: (${wx.toFixed(2)}, ${wy.toFixed(2)})`, 'info');
+  drawMap();
+};
+
+function setConnBadge(ok) {
+  const el = document.getElementById('conn-badge');
+  el.textContent = ok ? 'Connected' : 'Disconnected';
+  el.className   = `conn-badge ${ok ? 'connected' : 'disconnected'}`;
+}
+
+resizeCanvas();
+drawCompass(0);
+connectWS();
+</script>
+</body>
+</html>
